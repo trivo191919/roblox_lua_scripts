@@ -1,0 +1,789 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+local SoundService = game:GetService("SoundService")
+local TextService = game:GetService("TextService")
+
+-- Background transparency (0 = solid, 1 = invisible)
+local BG_T = 0.3
+
+-- ===================== FILE SUPPORT =====================
+local canFile = (writefile and readfile and isfile) and true or false
+local folderName = "TrivoExecutorTabs"
+if makefolder and isfolder and not isfolder(folderName) then
+	makefolder(folderName)
+end
+
+-- Create ScreenGui
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ScriptExecutorGUI"
+ScreenGui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+ScreenGui.ResetOnSpawn = false
+
+-- Main Frame
+local MAIN_W, MAIN_H = 400, 300
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, MAIN_W, 0, MAIN_H)
+MainFrame.Position = UDim2.new(0.5, -200 - 70, 0.5, -150)
+MainFrame.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+MainFrame.BackgroundTransparency = BG_T
+MainFrame.BorderSizePixel = 0
+Instance.new("UICorner", MainFrame)
+MainFrame.Parent = ScreenGui
+
+-- Title Bar
+local TitleBar = Instance.new("Frame")
+TitleBar.Name = "TitleBar"
+TitleBar.Size = UDim2.new(1, 0, 0, 30)
+TitleBar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+TitleBar.BackgroundTransparency = BG_T
+TitleBar.BorderSizePixel = 0
+Instance.new("UICorner", TitleBar)
+TitleBar.Parent = MainFrame
+
+local TITLE_TEXT = "Trivo cool priv exec very good"
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Name = "TitleLabel"
+TitleLabel.Size = UDim2.new(1, -90, 1, 0)
+TitleLabel.Position = UDim2.new(0, 30, 0, 0)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = TITLE_TEXT
+TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+TitleLabel.TextSize = 18
+TitleLabel.Font = Enum.Font.SourceSansBold
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = TitleBar
+
+-- ===================== STATUS DISPLAY (declared early) =====================
+local ErrorDisplay = Instance.new("TextLabel")
+ErrorDisplay.Name = "ErrorDisplay"
+ErrorDisplay.Size = UDim2.new(1, -20, 0, 30)
+ErrorDisplay.Position = UDim2.new(0, 10, 1, -114)
+ErrorDisplay.BackgroundTransparency = 1
+ErrorDisplay.TextColor3 = Color3.fromRGB(255, 0, 0)
+ErrorDisplay.TextSize = 14
+ErrorDisplay.Font = Enum.Font.SourceSans
+ErrorDisplay.Text = ""
+ErrorDisplay.TextWrapped = true
+ErrorDisplay.Parent = MainFrame
+
+local function setStatus(text, color)
+	ErrorDisplay.Text = text
+	ErrorDisplay.TextColor3 = color or Color3.fromRGB(0, 200, 255)
+end
+
+-- ===================== SETTINGS MENU (Above MainFrame) =====================
+local SettingsOpen = false
+local FloatingLocked = false
+
+local SettingsButton = Instance.new("TextButton")
+SettingsButton.Name = "SettingsButton"
+SettingsButton.Size = UDim2.new(0, 28, 0, 24)
+SettingsButton.Position = UDim2.new(0, 4, 0, 3)
+SettingsButton.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
+SettingsButton.Text = "⚙"
+SettingsButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+SettingsButton.TextSize = 16
+SettingsButton.Font = Enum.Font.SourceSansBold
+SettingsButton.Parent = TitleBar
+Instance.new("UICorner", SettingsButton).CornerRadius = UDim.new(0, 4)
+
+local SettingsPanel = Instance.new("Frame")
+SettingsPanel.Name = "SettingsPanel"
+SettingsPanel.Size = UDim2.new(0, 140, 0, 100)
+SettingsPanel.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+SettingsPanel.BackgroundTransparency = BG_T
+SettingsPanel.BorderSizePixel = 0
+SettingsPanel.Visible = false
+SettingsPanel.Parent = ScreenGui
+Instance.new("UICorner", SettingsPanel).CornerRadius = UDim.new(0, 8)
+
+local SettingsStroke = Instance.new("UIStroke")
+SettingsStroke.Color = Color3.fromRGB(80, 80, 80)
+SettingsStroke.Thickness = 1
+SettingsStroke.Parent = SettingsPanel
+
+local MakeBtnButton = Instance.new("TextButton")
+MakeBtnButton.Name = "MakeBtnButton"
+MakeBtnButton.Size = UDim2.new(1, -12, 0, 34)
+MakeBtnButton.Position = UDim2.new(0, 6, 0, 10)
+MakeBtnButton.BackgroundColor3 = Color3.fromRGB(140, 0, 180)
+MakeBtnButton.Text = "Make Btn"
+MakeBtnButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+MakeBtnButton.TextSize = 15
+MakeBtnButton.Font = Enum.Font.SourceSansBold
+MakeBtnButton.Parent = SettingsPanel
+Instance.new("UICorner", MakeBtnButton).CornerRadius = UDim.new(0, 5)
+
+local LockBtnButton = Instance.new("TextButton")
+LockBtnButton.Name = "LockBtnButton"
+LockBtnButton.Size = UDim2.new(1, -12, 0, 34)
+LockBtnButton.Position = UDim2.new(0, 6, 0, 52)
+LockBtnButton.BackgroundColor3 = Color3.fromRGB(180, 80, 0)
+LockBtnButton.Text = "Lock Btn: OFF"
+LockBtnButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+LockBtnButton.TextSize = 15
+LockBtnButton.Font = Enum.Font.SourceSansBold
+LockBtnButton.Parent = SettingsPanel
+Instance.new("UICorner", LockBtnButton).CornerRadius = UDim.new(0, 5)
+
+local function updateSettingsPosition()
+	SettingsPanel.Position = UDim2.new(
+		MainFrame.Position.X.Scale,
+		MainFrame.Position.X.Offset,
+		MainFrame.Position.Y.Scale,
+		MainFrame.Position.Y.Offset - 110
+	)
+end
+
+SettingsButton.MouseButton1Click:Connect(function()
+	SettingsOpen = not SettingsOpen
+	SettingsPanel.Visible = SettingsOpen
+	if SettingsOpen then
+		updateSettingsPosition()
+	end
+end)
+
+-- ===================== TAB BAR =====================
+local TabBar = Instance.new("ScrollingFrame")
+TabBar.Name = "TabBar"
+TabBar.Size = UDim2.new(1, 0, 0, 30)
+TabBar.Position = UDim2.new(0, 0, 0, 30)
+TabBar.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+TabBar.BackgroundTransparency = BG_T
+TabBar.BorderSizePixel = 0
+TabBar.ScrollBarThickness = 4
+TabBar.HorizontalScrollBarInset = Enum.ScrollBarInset.Always
+TabBar.ScrollingDirection = Enum.ScrollingDirection.X
+TabBar.Parent = MainFrame
+
+local TAB_COLOR = Color3.fromRGB(80, 80, 80)
+local TAB_ACTIVE = Color3.fromRGB(130, 130, 130)
+
+local TabButtons = {}
+local ActiveTab = 1
+local tabCount = 200
+local tabNames = {}
+local scripts = {} -- text for each slot (one shared editor box)
+
+for i = 1, tabCount do
+	tabNames[i] = "slot " .. i
+end
+
+local tabWidth = 90
+local tabHeight = 26
+local tabPadding = 2
+
+-- Load saved tab names
+local namesFile = folderName .. "/tabnames.json"
+if canFile and isfile(namesFile) then
+	local ok, data = pcall(function()
+		return HttpService:JSONDecode(readfile(namesFile))
+	end)
+	if ok and type(data) == "table" then
+		for i = 1, tabCount do
+			if type(data[i]) == "string" and data[i] ~= "" then
+				tabNames[i] = data[i]
+			end
+		end
+	end
+end
+
+local function saveTabNames()
+	if canFile then
+		pcall(function()
+			writefile(namesFile, HttpService:JSONEncode(tabNames))
+		end)
+	end
+end
+
+-- Script Box (shared by all slots)
+local ScriptBox = Instance.new("TextBox")
+ScriptBox.Name = "ScriptBox"
+ScriptBox.Size = UDim2.new(1, -20, 1, -140)
+ScriptBox.Position = UDim2.new(0, 10, 0, 70)
+ScriptBox.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+ScriptBox.BackgroundTransparency = BG_T
+ScriptBox.BorderSizePixel = 0
+ScriptBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+ScriptBox.TextSize = 14
+ScriptBox.Font = Enum.Font.Code
+ScriptBox.TextXAlignment = Enum.TextXAlignment.Left
+ScriptBox.TextYAlignment = Enum.TextYAlignment.Top
+ScriptBox.ClearTextOnFocus = false
+ScriptBox.MultiLine = true
+ScriptBox.Parent = MainFrame
+
+local function selectTab(i)
+	scripts[ActiveTab] = ScriptBox.Text
+	TabButtons[ActiveTab].BackgroundColor3 = TAB_COLOR
+	ActiveTab = i
+	ScriptBox.Text = scripts[i] or ""
+	ScriptBox.PlaceholderText = "Enter your script here for " .. tabNames[i]
+	TabButtons[i].BackgroundColor3 = TAB_ACTIVE
+	setStatus("Switched to " .. tabNames[i] .. " (double-tap to rename)", Color3.fromRGB(0, 200, 255))
+end
+
+local function startRename(i)
+	local tab = TabButtons[i]
+	local editor = Instance.new("TextBox")
+	editor.Name = "RenameBox"
+	editor.Size = UDim2.new(1, 0, 1, 0)
+	editor.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+	editor.BorderSizePixel = 0
+	editor.TextColor3 = Color3.fromRGB(255, 255, 255)
+	editor.TextSize = 14
+	editor.Font = Enum.Font.SourceSansBold
+	editor.Text = tabNames[i]
+	editor.ClearTextOnFocus = false
+	editor.ZIndex = 5
+	editor.Parent = tab
+
+	editor.FocusLost:Connect(function()
+		local newName = editor.Text:gsub("^%s+", ""):gsub("%s+$", "")
+		newName = string.sub(newName, 1, 16)
+		if newName ~= "" then
+			tabNames[i] = newName
+			tab.Text = newName
+			if ActiveTab == i then
+				ScriptBox.PlaceholderText = "Enter your script here for " .. newName
+			end
+			saveTabNames()
+			setStatus("Renamed tab to " .. newName, Color3.fromRGB(0, 255, 100))
+		else
+			setStatus("Rename cancelled (empty name)", Color3.fromRGB(255, 165, 0))
+		end
+		editor:Destroy()
+	end)
+	editor:CaptureFocus()
+end
+
+for i = 1, tabCount do
+	local tab = Instance.new("TextButton")
+	tab.Name = "Tab" .. i
+	tab.Size = UDim2.new(0, tabWidth, 0, tabHeight)
+	tab.Position = UDim2.new(0, (i - 1) * (tabWidth + tabPadding), 0, tabPadding)
+	tab.BackgroundColor3 = TAB_COLOR
+	tab.Text = tabNames[i]
+	tab.TextColor3 = Color3.fromRGB(255, 255, 255)
+	tab.TextSize = 14
+	tab.Font = Enum.Font.SourceSansBold
+	tab.TextTruncate = Enum.TextTruncate.AtEnd
+	tab.Parent = TabBar
+
+	local lastClick = 0
+	tab.MouseButton1Click:Connect(function()
+		local now = os.clock()
+		selectTab(i)
+		if now - lastClick < 0.4 then
+			lastClick = 0
+			startRename(i)
+		else
+			lastClick = now
+		end
+	end)
+
+	TabButtons[i] = tab
+end
+
+TabBar.CanvasSize = UDim2.new(0, tabCount * (tabWidth + tabPadding), 0, 0)
+
+-- Jump to slot (title bar, right side)
+local JumpBox = Instance.new("TextBox")
+JumpBox.Name = "JumpBox"
+JumpBox.Size = UDim2.new(0, 46, 0, 22)
+JumpBox.Position = UDim2.new(1, -52, 0.5, -11)
+JumpBox.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
+JumpBox.BorderSizePixel = 0
+JumpBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+JumpBox.PlaceholderColor3 = Color3.fromRGB(170, 170, 170)
+JumpBox.PlaceholderText = "Go #"
+JumpBox.Text = ""
+JumpBox.TextSize = 14
+JumpBox.Font = Enum.Font.SourceSansBold
+JumpBox.ClearTextOnFocus = false
+JumpBox.Parent = TitleBar
+Instance.new("UICorner", JumpBox).CornerRadius = UDim.new(0, 4)
+
+JumpBox.FocusLost:Connect(function()
+	local n = tonumber(JumpBox.Text)
+	if n then
+		n = math.clamp(math.floor(n), 1, tabCount)
+		selectTab(n)
+		TabBar.CanvasPosition = Vector2.new((n - 1) * (tabWidth + tabPadding), 0)
+	end
+	JumpBox.Text = ""
+end)
+
+-- ===================== BUTTONS (original layout) =====================
+local function makeBottomButton(name, text, color, x, yOffset)
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.Size = UDim2.new(0, 100, 0, 30)
+	b.Position = UDim2.new(0, x, 1, yOffset)
+	b.BackgroundColor3 = color
+	b.Text = text
+	b.TextColor3 = Color3.fromRGB(255, 255, 255)
+	b.TextSize = 16
+	b.Font = Enum.Font.SourceSansBold
+	b.Parent = MainFrame
+	return b
+end
+
+local ExecuteButton = makeBottomButton("ExecuteButton", "Execute", Color3.fromRGB(0, 120, 0), 10, -40)
+local ClearButton   = makeBottomButton("ClearButton", "Clear", Color3.fromRGB(120, 120, 0), 120, -40)
+local AddLineButton = makeBottomButton("AddLineButton", "Add Line", Color3.fromRGB(0, 255, 0), 230, -40)
+local SaveButton    = makeBottomButton("SaveButton", "Save", Color3.fromRGB(0, 100, 180), 10, -80)
+local LoadButton    = makeBottomButton("LoadButton", "Load", Color3.fromRGB(180, 100, 0), 120, -80)
+local CopyButton    = makeBottomButton("CopyButton", "Copy", Color3.fromRGB(0, 180, 180), 230, -80)
+
+-- ===================== MUSIC PLAYER (top right, toggle with ♪) =====================
+local MusicOpen = true
+local MUSIC_W = 130
+
+local MusicPanel = Instance.new("Frame")
+MusicPanel.Name = "MusicPanel"
+MusicPanel.Size = UDim2.new(0, MUSIC_W, 0, 162)
+MusicPanel.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+MusicPanel.BackgroundTransparency = BG_T
+MusicPanel.BorderSizePixel = 0
+MusicPanel.Parent = ScreenGui
+Instance.new("UICorner", MusicPanel).CornerRadius = UDim.new(0, 8)
+
+local MusicStroke = Instance.new("UIStroke")
+MusicStroke.Color = Color3.fromRGB(80, 80, 80)
+MusicStroke.Thickness = 1
+MusicStroke.Parent = MusicPanel
+
+local function updateMusicPosition()
+	MusicPanel.Position = UDim2.new(
+		MainFrame.Position.X.Scale,
+		MainFrame.Position.X.Offset + MAIN_W + 8,
+		MainFrame.Position.Y.Scale,
+		MainFrame.Position.Y.Offset
+	)
+end
+updateMusicPosition()
+
+-- ♪ toggle button, right after the title text
+local titleWidth = TextService:GetTextSize(TITLE_TEXT, 18, Enum.Font.SourceSansBold, Vector2.new(1000, 100)).X
+local musicToggleX = math.min(30 + titleWidth + 8, MAIN_W - 52 - 26 - 4)
+
+local MusicToggle = Instance.new("TextButton")
+MusicToggle.Name = "MusicToggle"
+MusicToggle.Size = UDim2.new(0, 26, 0, 24)
+MusicToggle.Position = UDim2.new(0, musicToggleX, 0, 3)
+MusicToggle.BackgroundColor3 = Color3.fromRGB(140, 0, 180)
+MusicToggle.Text = "♪"
+MusicToggle.TextColor3 = Color3.fromRGB(255, 255, 255)
+MusicToggle.TextSize = 16
+MusicToggle.Font = Enum.Font.SourceSansBold
+MusicToggle.Parent = TitleBar
+Instance.new("UICorner", MusicToggle).CornerRadius = UDim.new(0, 4)
+
+MusicToggle.MouseButton1Click:Connect(function()
+	MusicOpen = not MusicOpen
+	MusicPanel.Visible = MusicOpen and MainFrame.Visible
+	MusicToggle.BackgroundColor3 = MusicOpen and Color3.fromRGB(140, 0, 180) or Color3.fromRGB(80, 80, 80)
+end)
+
+local function musicButton(name, text, color, x, y, w, h)
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.Size = UDim2.new(0, w or 58, 0, h or 24)
+	b.Position = UDim2.new(0, x, 0, y)
+	b.BackgroundColor3 = color
+	b.Text = text
+	b.TextColor3 = Color3.fromRGB(255, 255, 255)
+	b.TextSize = 14
+	b.Font = Enum.Font.SourceSansBold
+	b.Parent = MusicPanel
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+	return b
+end
+
+local MusicTitle = Instance.new("TextLabel")
+MusicTitle.Size = UDim2.new(1, 0, 0, 22)
+MusicTitle.BackgroundTransparency = 1
+MusicTitle.Text = "♪ Music"
+MusicTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+MusicTitle.TextSize = 16
+MusicTitle.Font = Enum.Font.SourceSansBold
+MusicTitle.Parent = MusicPanel
+
+local IdBox = Instance.new("TextBox")
+IdBox.Name = "MusicIdBox"
+IdBox.Size = UDim2.new(1, -12, 0, 24)
+IdBox.Position = UDim2.new(0, 6, 0, 26)
+IdBox.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+IdBox.BorderSizePixel = 0
+IdBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+IdBox.PlaceholderColor3 = Color3.fromRGB(170, 170, 170)
+IdBox.PlaceholderText = "Audio ID"
+IdBox.Text = ""
+IdBox.TextSize = 14
+IdBox.Font = Enum.Font.SourceSans
+IdBox.ClearTextOnFocus = false
+IdBox.Parent = MusicPanel
+Instance.new("UICorner", IdBox).CornerRadius = UDim.new(0, 4)
+
+local PlayButton      = musicButton("PlayButton", "Play", Color3.fromRGB(0, 120, 0), 6, 54)
+local StopButton      = musicButton("StopButton", "Stop", Color3.fromRGB(150, 0, 0), 66, 54)
+local MusicSaveButton = musicButton("MusicSaveButton", "Save", Color3.fromRGB(0, 100, 180), 6, 82)
+local MusicLoadButton = musicButton("MusicLoadButton", "Load", Color3.fromRGB(180, 100, 0), 66, 82)
+local VolDown         = musicButton("VolDown", "-", Color3.fromRGB(80, 80, 80), 6, 110, 28, 24)
+local VolUp           = musicButton("VolUp", "+", Color3.fromRGB(80, 80, 80), 96, 110, 28, 24)
+
+local VolLabel = Instance.new("TextLabel")
+VolLabel.Size = UDim2.new(0, 56, 0, 24)
+VolLabel.Position = UDim2.new(0, 37, 0, 110)
+VolLabel.BackgroundTransparency = 1
+VolLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+VolLabel.TextSize = 14
+VolLabel.Font = Enum.Font.SourceSans
+VolLabel.Parent = MusicPanel
+
+local NowPlaying = Instance.new("TextLabel")
+NowPlaying.Size = UDim2.new(1, -12, 0, 24)
+NowPlaying.Position = UDim2.new(0, 6, 0, 136)
+NowPlaying.BackgroundTransparency = 1
+NowPlaying.Text = "Nothing playing"
+NowPlaying.TextColor3 = Color3.fromRGB(170, 170, 170)
+NowPlaying.TextSize = 13
+NowPlaying.Font = Enum.Font.SourceSans
+NowPlaying.TextWrapped = true
+NowPlaying.Parent = MusicPanel
+
+local Sound = Instance.new("Sound")
+Sound.Name = "TrivoMusic"
+Sound.Looped = true
+Sound.Volume = 0.5
+Sound.Parent = SoundService
+
+ScreenGui.Destroying:Connect(function()
+	Sound:Stop()
+	Sound:Destroy()
+end)
+
+local function refreshVolume()
+	VolLabel.Text = math.floor(Sound.Volume * 100 + 0.5) .. "%"
+end
+refreshVolume()
+
+VolDown.MouseButton1Click:Connect(function()
+	Sound.Volume = math.max(0, Sound.Volume - 0.1)
+	refreshVolume()
+end)
+VolUp.MouseButton1Click:Connect(function()
+	Sound.Volume = math.min(1, Sound.Volume + 0.1)
+	refreshVolume()
+end)
+
+local function cleanId()
+	return (IdBox.Text:gsub("%D", ""))
+end
+
+local function setNow(text, color)
+	NowPlaying.Text = text
+	NowPlaying.TextColor3 = color or Color3.fromRGB(170, 170, 170)
+end
+
+local musicFile = folderName .. "/music.txt"
+
+PlayButton.MouseButton1Click:Connect(function()
+	local id = cleanId()
+	if id == "" then
+		setNow("Enter a numeric audio ID", Color3.fromRGB(255, 165, 0))
+		return
+	end
+	Sound:Stop()
+	Sound.SoundId = "rbxassetid://" .. id
+	Sound:Play()
+	setNow("Playing: " .. id, Color3.fromRGB(0, 255, 100))
+end)
+
+StopButton.MouseButton1Click:Connect(function()
+	Sound:Stop()
+	setNow("Stopped")
+end)
+
+MusicSaveButton.MouseButton1Click:Connect(function()
+	if not canFile then
+		setNow("writefile not supported", Color3.fromRGB(255, 0, 0))
+		return
+	end
+	local id = cleanId()
+	if id == "" then
+		setNow("Nothing to save", Color3.fromRGB(255, 165, 0))
+		return
+	end
+	writefile(musicFile, id)
+	setNow("Saved ID: " .. id, Color3.fromRGB(0, 255, 100))
+end)
+
+local function loadMusicId(silent)
+	if canFile and isfile(musicFile) then
+		IdBox.Text = readfile(musicFile)
+		if not silent then
+			setNow("Loaded ID: " .. IdBox.Text, Color3.fromRGB(0, 200, 255))
+		end
+	elseif not silent then
+		setNow(canFile and "No saved ID found" or "readfile not supported", Color3.fromRGB(255, 165, 0))
+	end
+end
+
+MusicLoadButton.MouseButton1Click:Connect(function() loadMusicId(false) end)
+loadMusicId(true) -- fills in saved ID on startup (does not auto-play)
+
+-- ===================== TOGGLE & CLOSE =====================
+local ToggleButton = Instance.new("TextButton")
+ToggleButton.Name = "ToggleButton"
+ToggleButton.Size = UDim2.new(0, 50, 0, 50)
+ToggleButton.Position = UDim2.new(0.5, -25, 0.1, -25)
+ToggleButton.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+ToggleButton.Text = "open"
+ToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleButton.TextSize = 14
+ToggleButton.Font = Enum.Font.SourceSansBold
+ToggleButton.BackgroundTransparency = 0.5
+ToggleButton.Parent = ScreenGui
+
+local XB = Instance.new("TextButton")
+XB.Name = "XButton"
+XB.Size = UDim2.new(0, 50, 0, 50)
+XB.Position = UDim2.new(0.4, -25, 0.1, -25)
+XB.BackgroundColor3 = Color3.fromRGB(100, 0, 0)
+XB.Text = "X"
+XB.TextColor3 = Color3.fromRGB(255, 255, 255)
+XB.TextSize = 14
+XB.Font = Enum.Font.SourceSansBold
+XB.BackgroundTransparency = 0.5
+XB.Parent = ScreenGui
+
+ToggleButton.MouseButton1Click:Connect(function()
+	MainFrame.Visible = not MainFrame.Visible
+	MusicPanel.Visible = MainFrame.Visible and MusicOpen
+	if not MainFrame.Visible then
+		SettingsPanel.Visible = false
+		SettingsOpen = false
+	end
+end)
+
+XB.MouseButton1Click:Connect(function()
+	ScreenGui:Destroy()
+end)
+
+-- ===================== DRAG LOGIC =====================
+local function makeDraggable(handle, target, canDrag, onMove)
+	local dragging, dragInput, dragStart, startPos
+
+	handle.InputBegan:Connect(function(input)
+		if canDrag and not canDrag() then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = target.Position
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	handle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			local delta = input.Position - dragStart
+			target.Position = UDim2.new(
+				startPos.X.Scale, startPos.X.Offset + delta.X,
+				startPos.Y.Scale, startPos.Y.Offset + delta.Y
+			)
+			if onMove then onMove() end
+		end
+	end)
+end
+
+-- Music panel and settings panel follow the main frame
+makeDraggable(TitleBar, MainFrame, nil, function()
+	updateMusicPosition()
+	if SettingsOpen then
+		updateSettingsPosition()
+	end
+end)
+
+-- ===================== BUTTON LOGIC =====================
+ExecuteButton.MouseButton1Click:Connect(function()
+	local src = ScriptBox.Text
+	if src and src ~= "" then
+		local fn, compileErr = loadstring(src)
+		if not fn then
+			setStatus("Syntax error in " .. tabNames[ActiveTab] .. ": " .. tostring(compileErr), Color3.fromRGB(255, 0, 0))
+			return
+		end
+		local success, err = pcall(fn)
+		if success then
+			setStatus("Script from " .. tabNames[ActiveTab] .. " executed successfully.", Color3.fromRGB(0, 255, 0))
+		else
+			setStatus("Error in " .. tabNames[ActiveTab] .. ": " .. tostring(err), Color3.fromRGB(255, 0, 0))
+		end
+	else
+		setStatus("No script to execute in " .. tabNames[ActiveTab] .. ".", Color3.fromRGB(255, 165, 0))
+	end
+end)
+
+ClearButton.MouseButton1Click:Connect(function()
+	ScriptBox.Text = ""
+	setStatus("Cleared " .. tabNames[ActiveTab], Color3.fromRGB(255, 200, 0))
+end)
+
+CopyButton.MouseButton1Click:Connect(function()
+	if setclipboard then
+		local textToCopy = ScriptBox.Text
+		if textToCopy and textToCopy ~= "" then
+			setclipboard(textToCopy)
+			setStatus("Copied script from " .. tabNames[ActiveTab], Color3.fromRGB(0, 255, 200))
+		else
+			setStatus("No text to copy in " .. tabNames[ActiveTab], Color3.fromRGB(255, 165, 0))
+		end
+	else
+		setStatus("setclipboard not supported on this executor.", Color3.fromRGB(255, 0, 0))
+	end
+end)
+
+-- Add Line: continues from the highest "--line N" already in the current slot
+AddLineButton.MouseButton1Click:Connect(function()
+	local text = ScriptBox.Text
+	local maxN = 0
+	for n in text:gmatch("%-%-line (%d+)") do
+		maxN = math.max(maxN, tonumber(n))
+	end
+	ScriptBox.Text = text .. "\n--line " .. (maxN + 1)
+	setStatus("Added line " .. (maxN + 1) .. " to " .. tabNames[ActiveTab], Color3.fromRGB(0, 200, 255))
+end)
+
+-- ===================== FILE SAVE / LOAD (scripts) =====================
+local function getFileName(tabIndex)
+	return folderName .. "/tab" .. tabIndex .. ".txt"
+end
+
+SaveButton.MouseButton1Click:Connect(function()
+	if not writefile then
+		setStatus("writefile not supported on this executor.", Color3.fromRGB(255, 0, 0))
+		return
+	end
+	local fileName = getFileName(ActiveTab)
+	writefile(fileName, ScriptBox.Text)
+	saveTabNames()
+	setStatus("Saved to " .. fileName, Color3.fromRGB(0, 255, 100))
+end)
+
+LoadButton.MouseButton1Click:Connect(function()
+	if not readfile or not isfile then
+		setStatus("readfile not supported on this executor.", Color3.fromRGB(255, 0, 0))
+		return
+	end
+	local fileName = getFileName(ActiveTab)
+	if isfile(fileName) then
+		ScriptBox.Text = readfile(fileName)
+		setStatus("Loaded from " .. fileName, Color3.fromRGB(100, 255, 255))
+	else
+		setStatus("No file found for " .. tabNames[ActiveTab], Color3.fromRGB(255, 165, 0))
+	end
+end)
+
+-- ===================== FLOATING EXECUTABLE BUTTONS =====================
+local floatingButtons = {}
+local floatingCount = 0
+
+local function makeFloatingButton(scriptText, tabName)
+	floatingCount = floatingCount + 1
+	local id = floatingCount
+
+	local floatBtn = Instance.new("TextButton")
+	floatBtn.Name = "FloatingExec_" .. id
+	floatBtn.Size = UDim2.new(0, 110, 0, 40)
+	floatBtn.Position = UDim2.new(0.5, -55 + (id % 5) * 20, 0.3, (id % 4) * 50)
+	floatBtn.BackgroundColor3 = Color3.fromRGB(90, 0, 140)
+	floatBtn.Text = "Run #" .. id
+	floatBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	floatBtn.TextSize = 14
+	floatBtn.Font = Enum.Font.SourceSansBold
+	floatBtn.Parent = ScreenGui
+	Instance.new("UICorner", floatBtn).CornerRadius = UDim.new(0, 8)
+
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Name = "Close"
+	closeBtn.Size = UDim2.new(0, 18, 0, 18)
+	closeBtn.Position = UDim2.new(1, -20, 0, 2)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
+	closeBtn.Text = "X"
+	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	closeBtn.TextSize = 12
+	closeBtn.Font = Enum.Font.SourceSansBold
+	closeBtn.Parent = floatBtn
+	Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 4)
+
+	floatBtn.MouseButton1Click:Connect(function()
+		if scriptText and scriptText ~= "" then
+			local fn, compileErr = loadstring(scriptText)
+			if not fn then
+				setStatus("Floating #" .. id .. " syntax error: " .. tostring(compileErr), Color3.fromRGB(255, 0, 0))
+				return
+			end
+			local success, err = pcall(fn)
+			if success then
+				setStatus("Floating button #" .. id .. " executed (" .. tabName .. ")", Color3.fromRGB(0, 255, 0))
+			else
+				setStatus("Floating #" .. id .. " error: " .. tostring(err), Color3.fromRGB(255, 0, 0))
+			end
+		else
+			setStatus("Floating #" .. id .. " has no script.", Color3.fromRGB(255, 165, 0))
+		end
+	end)
+
+	closeBtn.MouseButton1Click:Connect(function()
+		floatBtn:Destroy()
+		floatingButtons[id] = nil
+		setStatus("Deleted floating button #" .. id, Color3.fromRGB(255, 100, 100))
+	end)
+
+	makeDraggable(floatBtn, floatBtn, function() return not FloatingLocked end)
+
+	floatingButtons[id] = floatBtn
+	return floatBtn
+end
+
+MakeBtnButton.MouseButton1Click:Connect(function()
+	local currentScript = ScriptBox.Text
+	if currentScript and currentScript ~= "" then
+		makeFloatingButton(currentScript, tabNames[ActiveTab])
+		setStatus("Created floating button for " .. tabNames[ActiveTab] .. " (click X to delete)", Color3.fromRGB(180, 100, 255))
+	else
+		setStatus("No script in current tab to put on a button.", Color3.fromRGB(255, 165, 0))
+	end
+end)
+
+LockBtnButton.MouseButton1Click:Connect(function()
+	FloatingLocked = not FloatingLocked
+	if FloatingLocked then
+		LockBtnButton.Text = "Lock Btn: ON"
+		LockBtnButton.BackgroundColor3 = Color3.fromRGB(0, 140, 0)
+		setStatus("Floating buttons locked (can't drag)", Color3.fromRGB(0, 255, 100))
+	else
+		LockBtnButton.Text = "Lock Btn: OFF"
+		LockBtnButton.BackgroundColor3 = Color3.fromRGB(180, 80, 0)
+		setStatus("Floating buttons unlocked", Color3.fromRGB(255, 200, 0))
+	end
+end)
+
+-- ===================== INIT =====================
+selectTab(1)
+setStatus("Script Executor successfully loaded.", Color3.fromRGB(0, 255, 255))
