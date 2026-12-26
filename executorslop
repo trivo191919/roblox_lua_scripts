@@ -670,34 +670,93 @@ AddLineButton.MouseButton1Click:Connect(function()
 end)
 
 -- ===================== FILE SAVE / LOAD (scripts) =====================
+local MAX_VERSIONS = 5
+local histState = {} -- per tab: position, unsaved draft, text shown
+
 local function getFileName(tabIndex)
 	return folderName .. "/tab" .. tabIndex .. ".txt"
 end
 
+local function getVersionName(tabIndex, n)
+	return folderName .. "/tab" .. tabIndex .. "_v" .. n .. ".txt"
+end
+
+-- v1 = newest old version, v5 = oldest (gets overwritten)
+local function pushVersion(tabIndex, newText)
+	local current = getFileName(tabIndex)
+	if not isfile(current) then return end
+	local old = readfile(current)
+	if old == newText then return end -- no change, no new version
+	for n = MAX_VERSIONS, 2, -1 do
+		local prev = getVersionName(tabIndex, n - 1)
+		if isfile(prev) then
+			writefile(getVersionName(tabIndex, n), readfile(prev))
+		end
+	end
+	writefile(getVersionName(tabIndex, 1), old)
+end
+
 SaveButton.MouseButton1Click:Connect(function()
-	if not writefile then
-		setStatus("writefile not supported on this executor.", Color3.fromRGB(255, 0, 0))
+	if not canFile then
+		setStatus("File functions not supported on this executor.", Color3.fromRGB(255, 0, 0))
 		return
 	end
 	local fileName = getFileName(ActiveTab)
+	pushVersion(ActiveTab, ScriptBox.Text)
 	writefile(fileName, ScriptBox.Text)
+	histState[ActiveTab] = nil
 	saveTabNames()
 	setStatus("Saved to " .. fileName, Color3.fromRGB(0, 255, 100))
 end)
 
 LoadButton.MouseButton1Click:Connect(function()
-	if not readfile or not isfile then
-		setStatus("readfile not supported on this executor.", Color3.fromRGB(255, 0, 0))
+	if not canFile then
+		setStatus("File functions not supported on this executor.", Color3.fromRGB(255, 0, 0))
 		return
 	end
 	local fileName = getFileName(ActiveTab)
 	if isfile(fileName) then
 		ScriptBox.Text = readfile(fileName)
+		histState[ActiveTab] = nil
 		setStatus("Loaded from " .. fileName, Color3.fromRGB(100, 255, 255))
 	else
 		setStatus("No file found for " .. tabNames[ActiveTab], Color3.fromRGB(255, 165, 0))
 	end
 end)
+
+-- < older, > newer
+local OlderButton = makeBottomButton("OlderButton", "<", Color3.fromRGB(80, 80, 80), 340, -80)
+local NewerButton = makeBottomButton("NewerButton", ">", Color3.fromRGB(80, 80, 80), 367, -80)
+OlderButton.Size = UDim2.new(0, 23, 0, 30)
+NewerButton.Size = UDim2.new(0, 23, 0, 30)
+
+local function showVersion(step)
+	if not canFile then
+		setStatus("File functions not supported on this executor.", Color3.fromRGB(255, 0, 0))
+		return
+	end
+	local st = histState[ActiveTab]
+	if not st or st.shown ~= ScriptBox.Text then
+		st = { pos = 0, draft = ScriptBox.Text }
+	end
+	local target = st.pos + step
+	if target < 0 then
+		setStatus("Already at your newest text", Color3.fromRGB(255, 165, 0))
+		return
+	end
+	if target > MAX_VERSIONS or (target > 0 and not isfile(getVersionName(ActiveTab, target))) then
+		setStatus("No older version", Color3.fromRGB(255, 165, 0))
+		return
+	end
+	ScriptBox.Text = target == 0 and st.draft or readfile(getVersionName(ActiveTab, target))
+	st.pos = target
+	st.shown = ScriptBox.Text
+	histState[ActiveTab] = st
+	setStatus(target == 0 and "Back to your newest text" or ("Old version " .. target .. " (Save to restore)"), Color3.fromRGB(0, 200, 255))
+end
+
+OlderButton.MouseButton1Click:Connect(function() showVersion(1) end)
+NewerButton.MouseButton1Click:Connect(function() showVersion(-1) end)
 
 -- ===================== FLOATING EXECUTABLE BUTTONS =====================
 local floatingButtons = {}
