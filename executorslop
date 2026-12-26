@@ -19,6 +19,7 @@ local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "ScriptExecutorGUI"
 ScreenGui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
 ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 -- Main Frame
 local MAIN_W, MAIN_H = 400, 300
@@ -842,6 +843,377 @@ LockBtnButton.MouseButton1Click:Connect(function()
 		setStatus("Floating buttons unlocked", Color3.fromRGB(255, 200, 0))
 	end
 end)
+
+-- ===================== FOLDER TREE (Explorer style) =====================
+do
+	local rgb = Color3.fromRGB
+	local BG, BAR, HOVER = rgb(46, 46, 46), rgb(36, 36, 36), rgb(66, 66, 66)
+	local SELECT, LINE, TEXT = rgb(11, 90, 175), rgb(95, 95, 95), rgb(204, 204, 204)
+	local ROW, INDENT = 20, 16
+	local foldersFile = folderName .. "/folders.json"
+	local data = { folders = {}, slots = {}, nextId = 0 }
+	local marked = {} -- selected items: "f:d1" or "s:5"
+	local multi, lastKey, lastClick = false, nil, 0
+
+	if canFile and isfile(foldersFile) then
+		local ok, d = pcall(function() return HttpService:JSONDecode(readfile(foldersFile)) end)
+		if ok and type(d) == "table" and type(d.folders) == "table" and type(d.slots) == "table" then
+			data = d
+		end
+	end
+
+	local function save()
+		if canFile then
+			pcall(function() writefile(foldersFile, HttpService:JSONEncode(data)) end)
+		end
+	end
+
+	local function make(class, parent, props)
+		local o = Instance.new(class)
+		if o:IsA("GuiObject") then o.BorderSizePixel = 0 end
+		for k, v in pairs(props) do o[k] = v end
+		o.Parent = parent
+		return o
+	end
+
+	local function box(parent, x, y, w, h, color)
+		return make("Frame", parent, {
+			Position = UDim2.new(0, x, 0, y), Size = UDim2.new(0, w, 0, h), BackgroundColor3 = color,
+		})
+	end
+
+	local function label(parent, text, props)
+		props.Text, props.BackgroundTransparency = text, 1
+		props.TextColor3 = props.TextColor3 or TEXT
+		props.Font, props.TextSize = Enum.Font.SourceSans, props.TextSize or 14
+		props.TextXAlignment = Enum.TextXAlignment.Left
+		return make("TextLabel", parent, props)
+	end
+
+	local panel = make("Frame", MainFrame, {
+		Name = "TreePanel", Visible = false, Active = true, ZIndex = 10,
+		Size = UDim2.new(1, 0, 1, -30), Position = UDim2.new(0, 0, 0, 30), BackgroundColor3 = BG,
+	})
+
+	local nameBox = make("TextBox", panel, {
+		Size = UDim2.new(1, -8, 0, 20), Position = UDim2.new(0, 4, 0, 4),
+		BackgroundColor3 = BAR, TextColor3 = TEXT, PlaceholderColor3 = rgb(125, 125, 125),
+		PlaceholderText = "Name (for Group / Rename)", Text = "",
+		TextSize = 14, Font = Enum.Font.SourceSans, ClearTextOnFocus = false,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+	make("UIPadding", nameBox, { PaddingLeft = UDim.new(0, 6) })
+	make("UIStroke", nameBox, { Color = rgb(26, 26, 26), ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+
+	local list = make("ScrollingFrame", panel, {
+		Size = UDim2.new(1, 0, 1, -72), Position = UDim2.new(0, 0, 0, 28),
+		BackgroundTransparency = 1, ScrollBarThickness = 4, ScrollBarImageColor3 = rgb(120, 120, 120),
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+	})
+
+	local hint = label(panel, "Double-tap to open. Multi (or Ctrl) picks several.", {
+		Size = UDim2.new(1, -12, 0, 18), Position = UDim2.new(0, 6, 1, -43),
+		TextColor3 = rgb(140, 140, 140), TextSize = 13,
+	})
+
+	local bar = make("Frame", panel, {
+		Size = UDim2.new(1, 0, 0, 24), Position = UDim2.new(0, 0, 1, -24), BackgroundColor3 = BAR,
+	})
+
+	local function parentOf(key)
+		local kind, id = key:sub(1, 1), key:sub(3)
+		if kind == "s" then return data.slots[id] end
+		return data.folders[id] and data.folders[id].parent
+	end
+
+	local function setParent(key, p)
+		local kind, id = key:sub(1, 1), key:sub(3)
+		if kind == "s" then data.slots[id] = p else data.folders[id].parent = p end
+	end
+
+	-- selected items, skipping ones already inside a selected folder
+	local function topMarked()
+		local out = {}
+		for key in pairs(marked) do
+			local p, inside = parentOf(key), false
+			while p and data.folders[p] do
+				if marked["f:" .. p] then inside = true break end
+				p = data.folders[p].parent
+			end
+			if not inside then table.insert(out, key) end
+		end
+		return out
+	end
+
+	local function childrenOf(parentId)
+		local ids, out = {}, {}
+		for id, f in pairs(data.folders) do
+			if f.parent == parentId then table.insert(ids, id) end
+		end
+		table.sort(ids, function(a, b) return tonumber(a:sub(2)) < tonumber(b:sub(2)) end)
+		for _, id in ipairs(ids) do table.insert(out, "f:" .. id) end
+		for i = 1, tabCount do
+			if data.slots[tostring(i)] == parentId then table.insert(out, "s:" .. i) end
+		end
+		return out
+	end
+
+	local function folderIcon(row, x)
+		box(row, x, 4, 6, 3, rgb(220, 180, 90))
+		box(row, x, 6, 14, 10, rgb(232, 194, 105))
+	end
+
+	local function scriptIcon(row, x)
+		box(row, x + 2, 3, 11, 14, rgb(225, 225, 225))
+		for n = 0, 2 do box(row, x + 4, 6 + n * 3, 7, 1, rgb(40, 120, 210)) end
+	end
+
+	local render
+	local rows = {} -- key -> name label, for in-row renaming
+
+	local function openSlot(i)
+		selectTab(i)
+		TabBar.CanvasPosition = Vector2.new((i - 1) * (tabWidth + tabPadding), 0)
+		panel.Visible = false
+		ScriptBox.Visible, TabBar.Visible = true, true
+	end
+
+	local function toggleFolder(f)
+		f.open = not f.open
+		save()
+		render()
+	end
+
+	local function tapped(key)
+		local now = os.clock()
+		local double = key == lastKey and now - lastClick < 0.4
+		lastKey, lastClick = key, double and 0 or now
+		local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+			or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+
+		if double then
+			marked = { [key] = true }
+			if key:sub(1, 1) == "s" then
+				openSlot(tonumber(key:sub(3)))
+			else
+				toggleFolder(data.folders[key:sub(3)])
+			end
+			return
+		elseif multi or ctrl then
+			marked[key] = (not marked[key]) or nil
+		else
+			marked = { [key] = true }
+		end
+		render()
+	end
+
+	local function addRow(y, key)
+		local row = make("TextButton", list, {
+			Position = UDim2.new(0, 0, 0, y), Size = UDim2.new(1, 0, 0, ROW), Text = "",
+			AutoButtonColor = false, BackgroundColor3 = marked[key] and SELECT or HOVER,
+			BackgroundTransparency = marked[key] and 0 or 1,
+		})
+		row.MouseEnter:Connect(function()
+			if not marked[key] then row.BackgroundTransparency = 0 end
+		end)
+		row.MouseLeave:Connect(function()
+			if not marked[key] then row.BackgroundTransparency = 1 end
+		end)
+		row.MouseButton1Click:Connect(function() tapped(key) end)
+		return row
+	end
+
+	render = function()
+		for _, c in ipairs(list:GetChildren()) do c:Destroy() end
+		rows = {}
+		local y = 0
+
+		-- trail[level] is true while that level still has items below
+		local function draw(parentId, depth, trail)
+			local items = childrenOf(parentId)
+			for n, key in ipairs(items) do
+				local more = n < #items
+				local row = addRow(y, key)
+				local x = 4 + depth * INDENT -- arrow column
+
+				for level = 1, depth - 1 do
+					if trail[level] then box(row, 11 + (level - 1) * INDENT, 0, 1, ROW, LINE) end
+				end
+				if depth > 0 then
+					local lx = 11 + (depth - 1) * INDENT
+					box(row, lx, 0, 1, more and ROW or 11, LINE) -- |
+					box(row, lx, 10, key:sub(1, 1) == "f" and 8 or 20, 1, LINE) -- -
+				end
+
+				local id, text = key:sub(3), nil
+				if key:sub(1, 1) == "f" then
+					local f = data.folders[id]
+					local arrow = make("TextButton", row, {
+						Position = UDim2.new(0, x, 0, 0), Size = UDim2.new(0, 16, 0, ROW),
+						BackgroundTransparency = 1, Text = f.open and "▼" or "▶",
+						TextColor3 = TEXT, TextSize = 9, Font = Enum.Font.SourceSans,
+					})
+					arrow.MouseButton1Click:Connect(function() toggleFolder(f) end)
+					folderIcon(row, x + 18)
+					text = f.name
+				else
+					scriptIcon(row, x + 18)
+					text = tabNames[tonumber(id)]
+					if tonumber(id) == ActiveTab then text = text .. "  •" end
+				end
+
+				rows[key] = label(row, text, {
+					Position = UDim2.new(0, x + 37, 0, 0), Size = UDim2.new(1, -(x + 41), 1, 0),
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					TextColor3 = marked[key] and Color3.new(1, 1, 1) or TEXT,
+				})
+				y += ROW
+
+				if key:sub(1, 1) == "f" and data.folders[id].open then
+					trail[depth] = more
+					draw(id, depth + 1, trail)
+				end
+			end
+		end
+
+		draw(nil, 0, {})
+		list.CanvasSize = UDim2.new(0, 0, 0, y)
+	end
+
+	local function finish(message, selected)
+		marked = selected and { [selected] = true } or {}
+		nameBox.Text = ""
+		hint.Text = message
+		save()
+		render()
+	end
+
+	local function applyName(key, name)
+		name = name:match("^%s*(.-)%s*$")
+		if name == "" then return false end
+		local id = key:sub(3)
+		if key:sub(1, 1) == "f" then
+			if not data.folders[id] then return false end
+			data.folders[id].name = name:sub(1, 24)
+		else
+			local i = tonumber(id)
+			tabNames[i] = name:sub(1, 16)
+			TabButtons[i].Text = tabNames[i]
+			saveTabNames()
+			if i == ActiveTab then
+				ScriptBox.PlaceholderText = "Enter your script here for " .. tabNames[i]
+			end
+		end
+		return true
+	end
+
+	local function editName(key)
+		local nameLabel = rows[key]
+		if not nameLabel then return end
+		local id = key:sub(3)
+		local old = key:sub(1, 1) == "f" and data.folders[id].name or tabNames[tonumber(id)]
+		nameLabel.Visible = false
+		local editor = make("TextBox", nameLabel.Parent, {
+			Position = nameLabel.Position, Size = nameLabel.Size, Text = old,
+			BackgroundColor3 = BAR, TextColor3 = Color3.new(1, 1, 1),
+			Font = Enum.Font.SourceSans, TextSize = 14, ClearTextOnFocus = false,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		})
+		editor.FocusLost:Connect(function()
+			if applyName(key, editor.Text) then
+				finish("Renamed", key)
+			else
+				render()
+			end
+		end)
+		editor:CaptureFocus()
+		editor.CursorPosition = #editor.Text + 1
+		editor.SelectionStart = 1
+	end
+
+	local function toolButton(n, text, onTap)
+		local b = make("TextButton", bar, {
+			Position = UDim2.new((n - 1) * 0.2, 0, 0, 0), Size = UDim2.new(0.2, -1, 1, 0),
+			BackgroundColor3 = BAR, AutoButtonColor = true, Text = text,
+			TextColor3 = TEXT, TextSize = 13, Font = Enum.Font.SourceSans,
+		})
+		b.MouseButton1Click:Connect(function() onTap(b) end)
+	end
+
+	local function withSelection(action)
+		return function()
+			local keys = topMarked()
+			if #keys == 0 then
+				hint.Text = "Select something first"
+				return
+			end
+			action(keys)
+		end
+	end
+
+	toolButton(1, "Group", withSelection(function(keys)
+		data.nextId += 1
+		local id = "d" .. data.nextId
+		local name = nameBox.Text ~= "" and nameBox.Text:sub(1, 24) or "Folder"
+		data.folders[id] = { name = name, open = true, parent = parentOf(keys[1]) }
+		for _, key in ipairs(keys) do setParent(key, id) end
+		local typed = nameBox.Text ~= ""
+		finish("Grouped into " .. name, "f:" .. id)
+		if not typed then editName("f:" .. id) end
+	end))
+
+	toolButton(2, "Take Out", withSelection(function(keys)
+		for _, key in ipairs(keys) do
+			local p = parentOf(key)
+			if p and data.folders[p] then setParent(key, data.folders[p].parent) end
+		end
+		finish("Moved up one level")
+	end))
+
+	toolButton(3, "Disband", withSelection(function()
+		for key in pairs(marked) do
+			local id = key:sub(3)
+			local f = key:sub(1, 1) == "f" and data.folders[id]
+			if f then
+				for s, p in pairs(data.slots) do
+					if p == id then data.slots[s] = f.parent end
+				end
+				for _, child in pairs(data.folders) do
+					if child.parent == id then child.parent = f.parent end
+				end
+				data.folders[id] = nil
+			end
+		end
+		finish("Disbanded (contents kept)")
+	end))
+
+	toolButton(4, "Rename", withSelection(function(keys)
+		if #keys ~= 1 then
+			hint.Text = "Select ONE item to rename"
+		elseif applyName(keys[1], nameBox.Text) then
+			finish("Renamed", keys[1])
+		else
+			editName(keys[1])
+		end
+	end))
+
+	toolButton(5, "Multi: Off", function(b)
+		multi = not multi
+		b.Text = multi and "Multi: On" or "Multi: Off"
+		b.BackgroundColor3 = multi and SELECT or BAR
+	end)
+
+	local toggle = make("TextButton", TitleBar, {
+		Size = UDim2.new(0, 26, 0, 24), Position = UDim2.new(1, -82, 0, 3),
+		BackgroundColor3 = rgb(80, 80, 80), Text = "📁", TextSize = 14,
+	})
+	make("UICorner", toggle, { CornerRadius = UDim.new(0, 4) })
+	toggle.MouseButton1Click:Connect(function()
+		panel.Visible = not panel.Visible
+		ScriptBox.Visible, TabBar.Visible = not panel.Visible, not panel.Visible
+		if panel.Visible then render() end
+	end)
+end
 
 -- ===================== INIT =====================
 selectTab(1)
